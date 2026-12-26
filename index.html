@@ -1,0 +1,21 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101114"><title>時綴 Mobile｜音楽と写真のスライドショー</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="mark.svg"><link rel="stylesheet" href="ui.css"></head>
+<body><main>
+<header><img src="mark.svg" width="36" alt=""><strong>時綴</strong><small>MOBILE</small><button id="help">使い方</button></header>
+<section id="home">
+<div class="cover"><small>PHOTO &nbsp; / &nbsp; MUSIC</small><h1>音に合わせて、<br>写真を綴る。</h1><svg viewBox="0 0 400 250" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#292651"/><stop offset=".66" stop-color="#bd88c5"/><stop offset=".82" stop-color="#ffb58b"/><stop offset="1" stop-color="#775399"/></linearGradient><linearGradient id="ink"><stop stop-color="#17152e" stop-opacity=".86"/><stop offset="1" stop-color="#140a36" stop-opacity="0"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0H400V250H0Z"/><circle fill="#ffe8c4" cx="293" cy="139" r="37"/><path fill="#775889" d="M0 160L88 117 190 175 240 148 311 173 400 116V212H0Z"/><path fill="#493e71" d="M0 140L115 165 175 149 250 185 315 165 341 157 400 150V208H0Z"/><path fill="#efa8a3" d="M0 188H400V250H0Z"/><path fill="#ffe6b3" d="M271 190h46l-30 4 40 3-55 2 47 6-65 2 70 6h-75l43-11-26-5 32-4Z"/><path fill="#292148" d="M0 132L90 155 148 181 221 196 143 201 253 229 400 176V250H0Z"/><path fill="url(#ink)" d="M0 0H400V250H0Z"/><path stroke="#fff" opacity=".7" d="M234 49h5m-2.5-2.5v5M350 78h3m-1.5-1.5v3M282 30h2m35 31h2"/></svg></div>
+<button class="primary wide" id="new">＋　新しく作る</button><button class="wide" id="open">プロジェクトを開く　.tktz</button>
+<h3>最近のプロジェクト</h3><div id="recent">このブラウザに自動保存されます。</div>
+<p>素材は端末内で処理します。長期保管にはファイル保存をご利用ください。</p>
+<footer><a href="https://syu-syuto.github.io/Tokitsuzuri/">PC版 ↗</a>　<a href="LICENSE.txt">利用規約</a>　<a href="https://github.com/Syu-Syuto/Tokitsuzuri/tree/35136f73ecabeefe22aeafd05dfa9d4e1d153775">参照元：時綴 Web（Syu-Syuto／35136f7）</a>　β 0.1</footer></section>
+<section id="editor" hidden>
+<div class="bar"><button id="back">‹ 戻る</button><input id="name" aria-label="作品名" value="無題の作品" maxlength="60"><button id="save">保存</button><button class="primary" id="output">出力</button></div>
+<div id="stage"><canvas id="view"></canvas><span id="empty">「写真」から素材を追加</span></div>
+<div class="bar"><button id="undo" aria-label="元に戻す">↶</button><button id="prev" aria-label="前へ">◀</button><button id="play" class="primary" aria-label="再生と停止">▶</button><button id="next" aria-label="次へ">▶</button><button id="redo" aria-label="やり直す">↷</button><output id="time"></output></div>
+<div class="rail"><canvas id="wave"></canvas><div id="strip"></div></div>
+<div class="bar" id="tabs"></div><div id="tools"></div><p id="status" role="status"></p>
+</section></main>
+<input hidden type="file" id="photos" multiple accept="image/*"><input hidden type="file" id="audio" multiple accept="audio/*"><input hidden type="file" id="file" accept=".tktz,application/octet-stream">
+<dialog id="sheet"><div id="body"></div><button id="close" class="wide">閉じる</button></dialog>
+<script src="mux.js"></script><script src="app.js"></script><script src="io.js"></script></body></html>
