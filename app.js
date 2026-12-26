@@ -4,8 +4,13 @@ const defaults=()=>({ratio:'16:9',bpm:120,beats:4,start:0,end:0,anchor:0,fade:'�
 const slide=id=>({ids:[id],d:2,x:0,y:0,z:100,fit:'全面',motion:'静止',light:100,color:100,contrast:100,layout:'自動'})
 let tapIndex=null,metro=false,beatIndex=-1,grid=false
 let S=defaults(),files=[],images=[],music,buffer,ctx,player,t=0,idx=0,tab=0,zoom=1,log=[],future=[],playing=false,origin=0,clock=0,timer,project,dirty=false,busy=false
-const current=()=>S.slides[idx],bar=()=>60*S.beats/S.bpm,at=i=>S.slides.slice(0,i).reduce((a,b)=>a+b.d,0),duration=()=>at(S.slides.length),locate=x=>{let end=0;return S.slides.findIndex(s=>(end+=s.d)>x)}
-const msg=x=>$('status').textContent=x
+const current=()=>S.slides[idx],bar=()=>60*S.beats/S.bpm,at=i=>sumBefore(i),duration=()=>at(S.slides.length),locate=x=>{let end=0;return S.slides.findIndex(s=>(end+=s.d)>x)}
+function sumBefore(i){
+ let end=0
+ for(let j=0;j<i&&j<S.slides.length;j++)end+=S.slides[j].d
+ return end
+}
+const msg=x=>$('status').textContent=practice&&x==='編集中'?'練習中　自動保存はお休みです':x
 function modal(html){$('body').innerHTML=html;$('close').hidden=false;if(!$('sheet').open)$('sheet').showModal()}
 $('close').onclick=()=>$('sheet').close()
 $('help').onclick=()=>modal('<h2>時綴の使い方</h2><p>① 写真を追加し、音楽から端末内の音声を選択します。音楽なしでも編集できます。</p><p>② 音楽の開始と終了を指定し、「切替時間」で均等配置、または小節単位の配置を選びます。「タップ編集を始める」で再生し、「ここで次の写真へ」で区切りを記録できます。</p><p>③ 波形を指でなぞって移動。2本指で拡大できます。写真を選び、画面上でドラッグして構図を調整できます。</p><p>④ 「作品保存」で素材入りの .tktz を作成します。動画は「MP4出力」から。利用権のある素材をお使いください。</p><a href="LICENSE.txt">利用規約</a>')
@@ -33,8 +38,9 @@ function historyMove(a,b){
 $('undo').onclick=()=>historyMove(log,future);$('redo').onclick=()=>historyMove(future,log)
 $('name').onchange=changed
 function reset(){
+ endLesson()
  grid=metro=false;peaks=prevBuffer=null;
- stop();clearTimeout(timer);images.forEach(x=>x.close?.());images=[];files=[];S=defaults();buffer=music=null;idx=t=tab=0;zoom=1;highlight();log=[];future=[];dirty=false;project=Date.now();$('name').value='無題の作品';msg('')
+ stop();clearTimeout(timer);releasePreviews();images.forEach(disposeCanvas);images=[];files=[];S=defaults();buffer=music=null;idx=t=tab=0;zoom=1;highlight();log=[];future=[];dirty=false;project=Date.now();$('name').value='無題の作品';msg('')
 }
 function show(){document.body.classList.add('edit');$('home').hidden=true;$('editor').hidden=false;refresh();msg('写真を選んで始めます')}
 $('back').onclick=async()=>{stop();if(dirty&&!await backup()&&!confirm('自動保存できませんでした。保存せずに戻りますか？'))return;reset();document.body.classList.remove('edit');$('home').hidden=false;$('editor').hidden=true;recent()}
@@ -45,11 +51,43 @@ async function bitmap(f,max=1280){
  let scale=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*scale));c.height=Math.max(1,Math.round(im.height*scale));c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c
  }finally{URL.revokeObjectURL(url)}
 }
+// Only retain small proxies for the entire timeline. Decode visible photos on demand.
+const previews=new Map()
+let requested=new Set(),loadingPreview=false
+function disposeCanvas(c){if(c){c.width=c.height=1}}
+function releasePreviews(){
+ requested.clear()
+ for(const c of previews.values())disposeCanvas(c)
+ previews.clear()
+}
+async function preparePreview(){
+ if(loadingPreview)return
+ loadingPreview=true
+ try{
+  while(true){
+   const id=[...requested].find(k=>!previews.has(k))
+   if(id===undefined)break
+   const source=files[id]
+   let canvas
+   try{canvas=await bitmap(source,960)}catch{requested.delete(id);break}
+   if(source!==files[id]||!requested.has(id)){disposeCanvas(canvas);continue}
+   previews.set(id,canvas)
+   if(!playing&&!busy)frame()
+  }
+ }finally{loadingPreview=false}
+}
+function previewAssets(i){
+ let wanted=new Set()
+ for(const j of [i,i-1,i+1])for(const id of S.slides[j]?.ids||[])wanted.add(id)
+ for(const [id,c] of previews)if(!wanted.has(id)){disposeCanvas(c);previews.delete(id)}
+ requested=wanted
+ if(previews.size<wanted.size)preparePreview()
+}
 async function append(f){
- const im=await bitmap(f,files.length<15?960:files.length<50?640:420),thumb=document.createElement('canvas')
+ const im=await bitmap(f,224),thumb=document.createElement('canvas')
  thumb.width=88;thumb.height=68;let k=Math.max(88/im.width,68/im.height)
  thumb.getContext('2d').drawImage(im,(88-im.width*k)/2,(68-im.height*k)/2,im.width*k,im.height*k)
- im.thumb=thumb.toDataURL('image/jpeg',.72);images.push(im);return files.push(f)-1
+ im.thumb=thumb.toDataURL('image/jpeg',.72);disposeCanvas(thumb);images.push(im);return files.push(f)-1
 }
 async function run(fn){if(busy)return;busy=true;stop();try{await fn()}catch(e){alert(e.message||'処理を完了できませんでした。')}finally{busy=false}}
 $('photos').onchange=e=>{const list=Array.from(e.target.files);e.target.value='';run(async()=>{
@@ -66,7 +104,7 @@ $('audio').onchange=e=>{let songs=Array.from(e.target.files);e.target.value='';i
  const replacing=!!music
  edit(()=>{
   music=audio.file;buffer=audio.data;S.start=S.anchor=0;S.end=buffer.duration
-  if(!replacing){t=0;equal()}
+  if(!replacing){t=0;if(!S.slides.some(s=>s.d!==2)||confirm('すでに表示時間を調整しています。曲の長さに合わせて均等に並べ直しますか？ キャンセルすると今の配分を保ちます。'))equal()}
  })
  if(replacing)msg('写真の表示時間を保って曲を変更しました。「曲に合わせる」で均等に配置できます。')
 })}
@@ -97,18 +135,19 @@ function draw(c,x,assets=images){
  const g=c.getContext('2d'),w=c.width,h=c.height
  g.fillStyle='#08080a';g.fillRect(0,0,w,h)
  let i=playing&&tapIndex!==null&&c===$('view')?tapIndex:locate(x);if(i<0)i=S.slides.length-1
+ if(assets===images)previewAssets(i)
  function paint(s,p,alpha=1,dx=0){
   if(!s)return
   g.save();g.globalAlpha=alpha;g.translate(dx,0)
   let n=s.ids.length,cols=s.layout==='上下'?1:s.layout==='左右'?n:n===4?2:w>=h?n:1,rows=Math.ceil(n/cols)
   s.ids.forEach((id,j)=>{
-   let im=assets[id]||images[id],W=w/cols,H=h/rows,X=j%cols*W,Y=Math.floor(j/cols)*H
+   let im=assets===images?(previews.get(id)||images[id]):assets[id],W=w/cols,H=h/rows,X=j%cols*W,Y=Math.floor(j/cols)*H
    g.save();g.beginPath();g.rect(X,Y,W,H);g.clip()
    let k=(s.fit==='全体'?Math.min:Math.max)(W/im.width,H/im.height)*s.z/100
    let q=s.motion==='ズームイン'?1+.14*p:s.motion==='ズームアウト'?1.14-.14*p:s.motion==='静止'?1:1.2
    let a=k*q*im.width,b=k*q*im.height
    let shift=(p-.5)*.18
-   g.filter='brightness('+s.light+'%) saturate('+s.color+'%) contrast('+s.contrast+'%)'
+   if(s.light!==100||s.color!==100||s.contrast!==100)g.filter='brightness('+s.light+'%) saturate('+s.color+'%) contrast('+s.contrast+'%)'
    g.drawImage(im,X+(W-a)/2+W*(s.x+(s.motion==='右へ'?shift:s.motion==='左へ'?-shift:0)),Y+(H-b)/2+H*(s.y+(s.motion==='上へ'?-shift:0)),a,b);g.restore()
   });g.restore()
  }
@@ -128,7 +167,8 @@ function draw(c,x,assets=images){
 }
 let peaks=null,prevBuffer
 function wave(){
- let c=$('wave'),g=c.getContext('2d'),w=c.width=900,h=c.height=108
+ let c=$('wave'),g=c.getContext('2d'),w=900,h=108
+ if(c.width!==w||c.height!==h){c.width=w;c.height=h}else g.clearRect(0,0,w,h)
  let d=Math.max(duration(),S.end-S.start,.1),len=d/zoom,left=clamp(t-len/2,0,d-len)
  c.left=left;c.len=len
  if(buffer!==prevBuffer){prevBuffer=buffer;peaks=null;if(buffer){let a=buffer.getChannelData(0);peaks=new Float32Array(6000);for(let i=0;i<a.length;i+=8){let j=Math.floor(i*6000/a.length);peaks[j]=Math.max(peaks[j],Math.abs(a[i]))}}}
@@ -140,9 +180,9 @@ function wave(){
 function frame(){
  draw($('view'),t)
  if(grid){let c=$('view'),g=c.getContext('2d');g.fillStyle='#ffffff80';for(let k of [1,2]){g.fillRect(c.width*k/3,0,1,c.height);g.fillRect(0,c.height*k/3,c.width,1)}}
- wave();$('time').textContent=t.toFixed(1)+' / '+duration().toFixed(1)+'s'
+ wave();updatePosition()
 }
-function seek(x){stop();t=clamp(x,0,duration());idx=Math.max(0,locate(Math.max(0,Math.min(t,duration()-.00001))));refresh()}
+function seek(x){stop();t=clamp(x,0,duration());const i=locate(t);idx=i<0?Math.max(0,S.slides.length-1):i;selectFrame();frame();tools()}
 function lockTimeFields(){if(tab===1)for(const input of $('tools').querySelectorAll('input[type=number]'))input.disabled=playing}
 function stop(){tapIndex=null;playing=false;lockTimeFields();if(player){try{player.stop()}catch{}player=null}cancelAnimationFrame(clock);$('play').textContent='▶'}
 function play(){
@@ -157,7 +197,7 @@ function play(){
   if(beat!==beatIndex){beatIndex=beat;let osc=ctx.createOscillator(),gain=ctx.createGain()
    osc.frequency.value=beat%S.beats?680:980;gain.gain.value=.08;gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.035);osc.connect(gain).connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.04)}
  }
- let i=tapIndex??locate(t);if(i>=0&&i!==idx){idx=i;strip();tools()}
+ let i=tapIndex??locate(t);if(i>=0&&i!==idx){idx=i;selectFrame();tools()}
  frame();if(t>=duration()){stop();seek(t);return}clock=requestAnimationFrame(tick)}tick()
 }
 $('play').onclick=play
@@ -166,14 +206,20 @@ $('next').onclick=()=>seek(at(idx+1))
 function strip(){
  $('strip').replaceChildren()
  S.slides.forEach((s,i)=>{let b=document.createElement('button');b.innerHTML='<img alt="写真'+(i+1)+'" src="'+images[s.ids[0]].thumb+'"><span>'+(i+1)+' · '+round(s.d).toFixed(1)+'s</span>';b.onclick=()=>seek(at(i));if(i===idx)b.className='active';$('strip').append(b)})
- let b=$('strip').children[idx];if(b)$('strip').scrollLeft=b.offsetLeft-$('strip').offsetLeft-$('strip').clientWidth/2+30
+ selectFrame()
+}
+function selectFrame(){
+ const old=$('strip').querySelector('.active')
+ if(old)old.classList.remove('active')
+ let b=$('strip').children[idx];if(b)b.classList.add('active')
+ if(b)$('strip').scrollLeft=b.offsetLeft-$('strip').offsetLeft-$('strip').clientWidth/2+30
 }
 function refresh(){
  t=clamp(t,0,duration())
  const active=locate(t)
  idx=active<0?Math.max(0,S.slides.length-1):active
- $('empty').hidden=!!duration()
- let c=$('view');[c.width,c.height]=dimensions(540);strip();frame();tools();$('undo').disabled=!log.length;$('redo').disabled=!future.length
+ $('empty').hidden=!!duration();$('navstrip').hidden=!duration()
+ let c=$('view'),[width,height]=dimensions(540);if(c.width!==width||c.height!==height){c.width=width;c.height=height}strip();frame();tools();$('undo').disabled=!log.length;$('redo').disabled=!future.length
 }
 let taps=[]
 function tools(){
@@ -225,7 +271,7 @@ function tools(){
   info('写真を選んで並べ替え。最大4枚まで組み合わせられます。')
  }else if(tab===1){
   btn(playing?'ここで次の写真へ':'タップ編集を始める',()=>{
-   if(!playing){if(S.slides.length<2)return msg('写真を2枚以上追加してください。');seek(0);play();tapIndex=0;msg('次の写真に切り替える瞬間にタップ');return}
+   if(!playing){if(S.slides.length<2)return msg('写真を2枚以上追加してください。');if(idx>=S.slides.length-1)return msg('最後のコマです。「先頭へ」で戻れます。');seek(at(idx));play();tapIndex=idx;msg('次の写真に切り替える瞬間にタップ');return}
    let step=S.snap==='小節'?bar():S.snap==='拍'?60/S.bpm:0,offset=S.anchor-S.start
    let x=step?Math.round((t-offset)/step)*step+offset:t
    let cursor=tapIndex??idx
@@ -235,7 +281,7 @@ function tools(){
   },'tap').className='primary'
 
   btn('均等配置',()=>edit(equal)).disabled=!buffer
-  info('停止中は先頭から再生。再生中に押すと、現在の写真の終わりを記録します。残りは均等に配置します。')
+  group();btn('先頭へ',()=>seek(0));info('選んだコマの頭から開始。切り替えると、その後の写真だけを残り時間に均等に配分します。')
   group();btn(metro?'メトロノーム ON':'メトロノーム OFF',()=>{metro=!metro;tools()})
   btn('全て1拍',()=>edit(()=>S.slides.forEach(b=>b.d=60/S.bpm)))
   btn('全て2拍',()=>edit(()=>S.slides.forEach(b=>b.d=120/S.bpm)))

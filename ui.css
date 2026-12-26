@@ -53,3 +53,15 @@ body.edit main{padding:4px 10px max(24px,env(safe-area-inset-bottom));padding-to
 #tools{grid-column:2;grid-row:5;max-height:calc(100dvh - 212px)}
 }
 @media(max-width:360px){#editor>.bar:first-child button{font-size:12px;padding:4px}#time{font-size:10px!important}.bar{gap:2px}#tabs button{font-size:11px}}
+#tutorial{color:#c4e7ed;border:1px solid #4c6f7d;background:#233640}
+#lesson{padding:7px 12px;background:#203b47;border-left:3px solid var(--sky);margin:4px 0 10px}
+#lesson div,#navstrip:not([hidden]){display:flex;align-items:center;justify-content:space-between}
+#lesson button,#navstrip button{min-height:34px;padding:5px 9px;font-size:12px;color:var(--sky);background:transparent}
+#lesson #advance{background:var(--sky);color:#1a2830}
+#lesson p{margin:2px 0 7px;color:#eff7f9;line-height:1.55}
+#navstrip #jump{color:var(--accent)}
+#navstrip button{font-variant-numeric:tabular-nums}
+@media(orientation:landscape) and (max-height:550px){
+ #editor:not([hidden]):has(#lesson:not([hidden])){display:block}
+ #tools{max-height:calc(100dvh - 252px)}
+}
