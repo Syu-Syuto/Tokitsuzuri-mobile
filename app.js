@@ -8,18 +8,35 @@ const current=()=>S.slides[idx],bar=()=>60*S.beats/S.bpm,at=i=>S.slides.slice(0,
 const msg=x=>$('status').textContent=x
 function modal(html){$('body').innerHTML=html;$('close').hidden=false;if(!$('sheet').open)$('sheet').showModal()}
 $('close').onclick=()=>$('sheet').close()
-$('help').onclick=()=>modal('<h2>時綴の使い方</h2><p>① 写真を追加し、音楽から端末内の音声を選択します。音楽なしでも編集できます。</p><p>② 音楽の開始と終了を指定し、時間タブで均等配置、または小節単位の配置を選びます。再生しながら「次へ切替」を押すと区切りを記録できます。</p><p>③ 波形を指でなぞって移動。2本指で拡大できます。写真を選び、画面上でドラッグして構図を調整できます。</p><p>④ 保存で素材入りの .tktz を作成します。動画は出力から。利用権のある素材をお使いください。</p><a href="LICENSE.txt">利用規約</a>')
-function remember(){log.push(JSON.stringify(S));if(log.length>40)log.shift();future=[]}
+$('help').onclick=()=>modal('<h2>時綴の使い方</h2><p>① 写真を追加し、音楽から端末内の音声を選択します。音楽なしでも編集できます。</p><p>② 音楽の開始と終了を指定し、「切替時間」で均等配置、または小節単位の配置を選びます。「タップ編集を始める」で再生し、「ここで次の写真へ」で区切りを記録できます。</p><p>③ 波形を指でなぞって移動。2本指で拡大できます。写真を選び、画面上でドラッグして構図を調整できます。</p><p>④ 「作品保存」で素材入りの .tktz を作成します。動画は「MP4出力」から。利用権のある素材をお使いください。</p><a href="LICENSE.txt">利用規約</a>')
+// Keep the source file, not one decoded audio buffer per undo entry.
+function snapshot(){return {state:JSON.stringify(S),music,time:t}}
+function remember(){log.push(snapshot());if(log.length>40)log.shift();future=[]}
 function edit(fn){stop();remember();fn();changed()}
 function changed(){dirty=true;clearTimeout(timer);timer=setTimeout(backup,15000);refresh();msg('編集中')}
-function historyMove(a,b){if(!a.length)return;stop();b.push(JSON.stringify(S));S=JSON.parse(a.pop());changed()}
+function historyMove(a,b){
+ if(!a.length)return
+ return run(async()=>{
+  const item=a.at(-1)
+  let restored=buffer
+  if(music!==item.music){
+   if(item.music){
+    modal('<h3>音声を復元中…</h3>');$('close').hidden=true
+    try{restored=await decode(item.music)}finally{$('sheet').close()}
+   }else restored=null
+  }
+  b.push(snapshot());a.pop()
+  S=JSON.parse(item.state);music=item.music;buffer=restored;t=item.time
+  changed()
+ })
+}
 $('undo').onclick=()=>historyMove(log,future);$('redo').onclick=()=>historyMove(future,log)
 $('name').onchange=changed
 function reset(){
  grid=metro=false;peaks=prevBuffer=null;
  stop();clearTimeout(timer);images.forEach(x=>x.close?.());images=[];files=[];S=defaults();buffer=music=null;idx=t=tab=0;zoom=1;highlight();log=[];future=[];dirty=false;project=Date.now();$('name').value='無題の作品';msg('')
 }
-function show(){document.body.classList.add('edit');$('home').hidden=true;$('editor').hidden=false;refresh()}
+function show(){document.body.classList.add('edit');$('home').hidden=true;$('editor').hidden=false;refresh();msg('写真を選んで始めます')}
 $('back').onclick=async()=>{stop();if(dirty&&!await backup()&&!confirm('自動保存できませんでした。保存せずに戻りますか？'))return;reset();document.body.classList.remove('edit');$('home').hidden=false;$('editor').hidden=true;recent()}
 $('new').onclick=()=>{reset();modal('<h2>画面の比率</h2><p>編集中にも変更できます。</p><div class="row">'+['16:9','9:16','1:1','4:3','3:4'].map(a=>'<button>'+a+'</button>').join('')+'</div>');$('body').querySelectorAll('button').forEach(b=>b.onclick=()=>{S.ratio=b.textContent;$('sheet').close();show()})}
 function dimensions(h){let [a,b]=S.ratio.split(':').map(Number);return a>=b?[Math.round(h*a/b/2)*2,h]:[h,Math.round(h*b/a/2)*2]}
@@ -46,8 +63,36 @@ $('audio').onchange=e=>{let songs=Array.from(e.target.files);e.target.value='';i
  modal('<h3>音声を解析中…</h3>');$('close').hidden=true
  let audio
  try{audio=await combine(songs)}finally{$('sheet').close()}
- music=audio.file;buffer=audio.data;S.start=S.anchor=t=0;S.end=buffer.duration;log=[];future=[];equal();changed()})}
+ const replacing=!!music
+ edit(()=>{
+  music=audio.file;buffer=audio.data;S.start=S.anchor=0;S.end=buffer.duration
+  if(!replacing){t=0;equal()}
+ })
+ if(replacing)msg('写真の表示時間を保って曲を変更しました。「曲に合わせる」で均等に配置できます。')
+})}
 function equal(){if(S.end>S.start&&S.slides.length)S.slides.forEach(s=>s.d=(S.end-S.start)/S.slides.length)}
+// Store each photo's settings by position. The project file remaps the outer ids.
+function splitPhotos(s){
+ if(s.ids.length===1)return [s]
+ const parts=s.parts
+ const valid=Array.isArray(parts)&&parts.length===s.ids.length&&parts.every(p=>p&&Number.isFinite(p.d)&&p.d>0)
+ const total=valid?parts.reduce((sum,p)=>sum+p.d,0):s.ids.length
+ return s.ids.map((id,i)=>{
+  const photo=slide(id)
+  if(valid){
+   for(const key of Object.keys(photo)){
+    const value=parts[i][key]
+    if(key!=='ids'&&typeof value===typeof photo[key])photo[key]=value
+   }
+  }else photo.d=1
+  photo.d*=s.d/total
+  return photo
+ })
+}
+function pairPhotos(a,b){
+ a.parts=[...splitPhotos(a),...splitPhotos(b)].map(({ids,...settings})=>settings)
+ a.ids.push(...b.ids);a.d+=b.d
+}
 function draw(c,x,assets=images){
  const g=c.getContext('2d'),w=c.width,h=c.height
  g.fillStyle='#08080a';g.fillRect(0,0,w,h)
@@ -87,9 +132,9 @@ function wave(){
  let d=Math.max(duration(),S.end-S.start,.1),len=d/zoom,left=clamp(t-len/2,0,d-len)
  c.left=left;c.len=len
  if(buffer!==prevBuffer){prevBuffer=buffer;peaks=null;if(buffer){let a=buffer.getChannelData(0);peaks=new Float32Array(6000);for(let i=0;i<a.length;i+=8){let j=Math.floor(i*6000/a.length);peaks[j]=Math.max(peaks[j],Math.abs(a[i]))}}}
- for(let j=0;j<w;j+=4){let sec=left+j*len/w,v=peaks&&sec+S.start<S.end?peaks[Math.floor((sec+S.start)*6000/buffer.duration)]||0:0;g.fillStyle=sec<=t?'#c9b5ff':'#72718c';g.fillRect(j,54-v*46,3,2+92*v)}
+ for(let j=0;j<w;j+=4){let sec=left+j*len/w,v=peaks&&sec+S.start<S.end?peaks[Math.floor((sec+S.start)*6000/buffer.duration)]||0:0;g.fillStyle=sec<=t?'#acdce6':'#67808b';g.fillRect(j,54-v*46,3,2+92*v)}
  let step=bar(),start=S.anchor-S.start
- g.fillStyle='#b48bfa';for(let x=start+Math.ceil((left-start)/step)*step;x<left+len;x+=step)g.fillRect((x-left)/len*w,0,2,h)
+ g.fillStyle='#82aeb9';for(let x=start+Math.ceil((left-start)/step)*step;x<left+len;x+=step)g.fillRect((x-left)/len*w,0,2,h)
  g.fillStyle='#ffd166';g.fillRect(Math.min(w-4,(t-left)/len*w),0,4,h)
 }
 function frame(){
@@ -98,20 +143,21 @@ function frame(){
  wave();$('time').textContent=t.toFixed(1)+' / '+duration().toFixed(1)+'s'
 }
 function seek(x){stop();t=clamp(x,0,duration());idx=Math.max(0,locate(Math.max(0,Math.min(t,duration()-.00001))));refresh()}
-function stop(){tapIndex=null;playing=false;if(player){try{player.stop()}catch{}player=null}cancelAnimationFrame(clock);$('play').textContent='▶'}
+function lockTimeFields(){if(tab===1)for(const input of $('tools').querySelectorAll('input[type=number]'))input.disabled=playing}
+function stop(){tapIndex=null;playing=false;lockTimeFields();if(player){try{player.stop()}catch{}player=null}cancelAnimationFrame(clock);$('play').textContent='▶'}
 function play(){
  if(playing){stop();seek(t);return}
  if(!duration())return msg('写真を追加してください。')
  if(t>=duration())t=0
  ctx??=new AudioContext();ctx.resume();origin=ctx.currentTime-t
  if(buffer&&t+S.start<S.end){player=ctx.createBufferSource();player.buffer=buffer;let gain=ctx.createGain();gain.gain.value=S.volume/100;player.connect(gain).connect(ctx.destination);player.start(0,t+S.start,S.end-S.start-t)}
- beatIndex=-1;playing=true;$('play').textContent='Ⅱ'
+ beatIndex=-1;playing=true;lockTimeFields();$('play').textContent='Ⅱ'
  function tick(){t=Math.min(duration(),ctx.currentTime-origin);if(metro){
   let beat=Math.floor((t+S.start-S.anchor)*S.bpm/60)
   if(beat!==beatIndex){beatIndex=beat;let osc=ctx.createOscillator(),gain=ctx.createGain()
    osc.frequency.value=beat%S.beats?680:980;gain.gain.value=.08;gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.035);osc.connect(gain).connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+.04)}
  }
- let i=tapIndex??locate(t);if(i>=0&&i!==idx){idx=i;strip();if(tab!==1)tools()}
+ let i=tapIndex??locate(t);if(i>=0&&i!==idx){idx=i;strip();tools()}
  frame();if(t>=duration()){stop();seek(t);return}clock=requestAnimationFrame(tick)}tick()
 }
 $('play').onclick=play
@@ -123,7 +169,10 @@ function strip(){
  let b=$('strip').children[idx];if(b)$('strip').scrollLeft=b.offsetLeft-$('strip').offsetLeft-$('strip').clientWidth/2+30
 }
 function refresh(){
- idx=clamp(idx,0,Math.max(S.slides.length-1,0));t=clamp(t,0,duration());$('empty').hidden=!!duration()
+ t=clamp(t,0,duration())
+ const active=locate(t)
+ idx=active<0?Math.max(0,S.slides.length-1):active
+ $('empty').hidden=!!duration()
  let c=$('view');[c.width,c.height]=dimensions(540);strip();frame();tools();$('undo').disabled=!log.length;$('redo').disabled=!future.length
 }
 let taps=[]
@@ -146,7 +195,7 @@ function tools(){
  }
  group()
  if(tab===0){
-  btn('＋ 写真',()=>$('photos').click(),'add').className='primary'
+  btn('＋ 写真を追加',()=>$('photos').click(),'add').className='primary'
   btn('名前順',()=>edit(()=>{S.slides.sort((a,b)=>files[a.ids[0]].name.localeCompare(files[b.ids[0]].name,'ja',{numeric:true}));t=idx=0}))
   field('動画の比率',S,'ratio',['16:9','9:16','1:1','4:3','3:4'])
   if(!s)return info('写真は複数選択できます。音楽なしでも作れます。')
@@ -154,12 +203,12 @@ function tools(){
   for(let d of [-1,1])btn(d<0?'← 前へ':'後ろへ →',()=>edit(()=>{S.slides.splice(idx,1);idx+=d;S.slides.splice(idx,0,s);t=at(idx)})).disabled=!S.slides[idx+d]
   btn('削除',()=>edit(()=>{S.slides.splice(idx,1);idx=Math.min(idx,S.slides.length-1);t=at(Math.max(0,idx))}))
   group()
-  if(s.ids.length>1){btn('組写真を解除',()=>edit(()=>S.slides.splice(idx,1,...s.ids.map(id=>({...slide(id),d:s.d/s.ids.length})))));field('配置',s,'layout',['自動','左右','上下'])}
-  if(S.slides[idx+1]&&s.ids.length+S.slides[idx+1].ids.length<=4)btn('次と組む',()=>edit(()=>{let b=S.slides.splice(idx+1,1)[0];s.ids.push(...b.ids);s.d+=b.d}))
+  if(s.ids.length>1){btn('組写真を解除',()=>edit(()=>S.slides.splice(idx,1,...splitPhotos(s))));field('配置',s,'layout',['自動','左右','上下'])}
+  if(S.slides[idx+1]&&s.ids.length+S.slides[idx+1].ids.length<=4)btn('次と組む',()=>edit(()=>pairPhotos(s,S.slides.splice(idx+1,1)[0])))
   group()
   btn('縦写真をペアに',()=>edit(()=>{
    let vertical=b=>b.ids.length===1&&images[b.ids[0]].height>images[b.ids[0]].width
-   for(let i=0;i<S.slides.length-1;i++){let a=S.slides[i],b=S.slides[i+1];if(vertical(a)&&vertical(b)){a.ids.push(...b.ids);a.layout='左右';a.d+=b.d;S.slides.splice(i+1,1)}}
+   for(let i=0;i<S.slides.length-1;i++){let a=S.slides[i],b=S.slides[i+1];if(vertical(a)&&vertical(b)){pairPhotos(a,b);a.layout='左右';S.slides.splice(i+1,1)}}
    t=idx=0
   }))
   btn('順番を指定',()=>orderPhotos())
@@ -175,7 +224,7 @@ function tools(){
   }).disabled=s.ids.length>1
   info('写真を選んで並べ替え。最大4枚まで組み合わせられます。')
  }else if(tab===1){
-  btn('次へ切替',()=>{
+  btn(playing?'ここで次の写真へ':'タップ編集を始める',()=>{
    if(!playing){if(S.slides.length<2)return msg('写真を2枚以上追加してください。');seek(0);play();tapIndex=0;msg('次の写真に切り替える瞬間にタップ');return}
    let step=S.snap==='小節'?bar():S.snap==='拍'?60/S.bpm:0,offset=S.anchor-S.start
    let x=step?Math.round((t-offset)/step)*step+offset:t
@@ -195,6 +244,7 @@ function tools(){
   group();btn('リズムをタップ',()=>{let x=performance.now();if(x-taps.at(-1)>2100)taps=[];taps.push(x);taps=taps.slice(-8);if(taps.length>1)edit(()=>S.bpm=clamp(Math.round(60000*(taps.length-1)/(x-taps[0])),30,300))})
   btn('全て1小節',()=>edit(()=>S.slides.forEach(b=>b.d=bar())))
   if(s){field('表示秒数',s,'d',[.04,3600,.01,'number']);group();for(let n of [.5,1,2,4])btn(n+'小節',()=>edit(()=>{s.d=n*bar();t=at(idx)}))}
+  lockTimeFields()
  }else if(tab===2){
   btn(music?'曲を変更':'＋ 楽曲を選ぶ',()=>$('audio').click(),'song')
   info('複数曲を選ぶと選択順に連結します。')
@@ -223,7 +273,7 @@ function tools(){
   S.titles.forEach((l,j)=>{field('文字 '+(j+1),l,'words');field('形式',l,'style',['字幕','タイトル','エンドロール','縦書き']);field('左右',l,'x',[3,97,1]);field('大きさ',l,'size',[2,18,1]);field('上下',l,'y',[3,97,1]);field('色',l,'ink',['#ffffff','#000000','#ffd166','#c4aeff']);field('開始 秒',l,'start',[0,Math.max(0,l.end-.01),.01,'number']);field('終了 秒',l,'end',[l.start+.01,Math.max(duration(),l.start+.01),.01,'number']);group();btn('この字幕を削除',()=>edit(()=>S.titles.splice(j,1)))})
  }
 }
-;['写真','時間','音楽','動き','文字'].forEach((v,i)=>{let b=document.createElement('button');b.textContent=v;b.onclick=()=>{tab=i;tools();highlight()};$('tabs').append(b)})
+;['写真','切替時間','音楽','動き・色','文字'].forEach((v,i)=>{let b=document.createElement('button');b.textContent=v;b.onclick=()=>{tab=i;tools();highlight()};$('tabs').append(b)})
 function highlight(){Array.from($('tabs').children).forEach((b,i)=>b.classList.toggle('active',i===tab))}
 highlight()
 for(let id of ['view','wave']){

@@ -68,7 +68,7 @@ async function backup(){
  let key=project,stamp=Date.now()
  try{
  let blob=pack();let name=$('name').value
- await storage(st=>st.put({id:key,stamp,name,blob}))
+ await storage(st=>st.put({id:key,stamp,name,blob,thumb:images[S.slides[0].ids[0]].thumb,ratio:S.ratio,length:duration()}))
  if(key===project)msg('端末に自動保存しました。')
  return true
  }catch{msg('自動保存できません。ファイルに保存してください。');return false}
@@ -76,10 +76,12 @@ async function backup(){
 async function recent(){
  let box=$('recent')
  try{
- let items=await storage(st=>st.getAll());box.textContent=items.length?'':'まだ作品はありません。'
+ let items=await storage(st=>st.getAll());box.textContent=items.length?'':'写真を追加すると、約15秒後にここに保存されます。'
  for(let item of items.sort((a,b)=>b.stamp-a.stamp)){
   let row=document.createElement('div');row.className='row'
-  let b=document.createElement('button');b.textContent=item.name+'　'+new Date(item.stamp).toLocaleDateString('ja-JP');b.onclick=()=>run(()=>openFile(item.blob,item.name,item.id))
+  let b=document.createElement('button');if(item.thumb){let im=document.createElement('img');im.src=item.thumb;im.alt='';b.append(im)}
+  let text=document.createElement('span'),date=document.createElement('small')
+  text.textContent=item.name||'無題の作品';date.textContent=new Date(item.stamp).toLocaleDateString('ja-JP')+(item.ratio?'　'+item.ratio+'　'+item.length.toFixed(1)+'秒':'');text.append(date);b.append(text);b.onclick=()=>run(()=>openFile(item.blob,item.name,item.id))
   let del=document.createElement('button');del.textContent='削除';del.onclick=async()=>{if(confirm('端末の保存データを削除しますか？')){await storage(st=>st.delete(item.id));recent()}}
   row.append(b,del);box.append(row)
  }
