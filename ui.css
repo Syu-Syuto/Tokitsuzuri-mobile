@@ -54,7 +54,7 @@ body.edit main{padding:4px 10px max(24px,env(safe-area-inset-bottom));padding-to
 }
 @media(max-width:360px){#editor>.bar:first-child button{font-size:12px;padding:4px}#time{font-size:10px!important}.bar{gap:2px}#tabs button{font-size:11px}}
 #tutorial{color:#c4e7ed;border:1px solid #4c6f7d;background:#233640}
-#lesson{padding:7px 12px;background:#203b47;border-left:3px solid var(--sky);margin:4px 0 10px}
+#lesson{padding:7px 12px;background:#204a47;border-left:3px solid var(--sky);margin:4px 0 10px}
 #lesson div,#navstrip:not([hidden]){display:flex;align-items:center;justify-content:space-between}
 #lesson button,#navstrip button{min-height:34px;padding:5px 9px;font-size:12px;color:var(--sky);background:transparent}
 #lesson #advance{background:var(--sky);color:#1a2830}
@@ -65,3 +65,12 @@ body.edit main{padding:4px 10px max(24px,env(safe-area-inset-bottom));padding-to
  #editor:not([hidden]):has(#lesson:not([hidden])){display:block}
  #tools{max-height:calc(100dvh - 252px)}
 }
+
+#poseView{display:block;max-width:100%;width:auto;height:auto;max-height:32dvh;margin:0 auto 12px;touch-action:none}
+#sheet [aria-pressed=true]{background:#ffd166;color:#12161d}
+#poseFields label,#mixForm label{display:grid;grid-template-columns:auto minmax(70px,1fr) auto;gap:9px;align-items:center;margin:8px 0}
+#poseFields input,#mixForm input,#mixForm select{width:100%;min-width:0;max-width:100%;min-height:44px;font-size:16px}
+#poseFields output{min-width:52px;text-align:right}
+#mixForm label{grid-template-columns:1.2fr 1fr}
+#mixForm .row{margin:8px 0}
+#tools p{overflow-wrap:anywhere}

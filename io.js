@@ -1,6 +1,5 @@
 'use strict'
 const tag='TKTZ0001',enc=new TextEncoder()
-const pcMoves=['静止','ズームイン','ズームアウト','右へ','左へ',null,null,null,'上へ']
 const pcFades={cut:'カット',slide:'スライド',cross:'クロスフェード'}
 function fitScale(im){
  const aspect=im.width/im.height*9/16
@@ -24,7 +23,7 @@ function pack(forPC=false){
  const data=soundtrack?[soundtrack]:[]
  let offset=0
  const slides=S.slides.map(s=>({...s,ids:s.ids.map(id=>{data.push(files[id]);return offset++})}))
- const settings={rate:S.bpm,transition:S.fade==='スライド'?'slide':S.fade==='クロスフェード'?'cross':'cut',fade:'1',ease:'1',volume:68,frame:0,size:'720',fps:'30',quality:'1',snap:S.snap!=='なし',manual:true,locked:false,titles:[]}
+ const settings={rate:S.bpm,transition:S.fade==='スライド'?'slide':S.fade==='クロスフェード'?'cross':'cut',fade:String(S.fadeBeats||1),ease:S.ease==='強'?'2':S.ease==='弱'?'1':'0',volume:68,frame:0,size:'720',fps:'30',quality:'1',snap:S.snap!=='なし',manual:true,locked:false,titles:[]}
  let pos=0,seconds=0
  settings.titles=S.titles.filter(l=>l.words.trim()).map(l=>({
   words:l.words.slice(0,6000),styleType:l.style==='タイトル'?1:l.style==='エンドロール'?2:0,textLayer:0,vertical:l.style==='縦書き',face:'メイリオ',sizeT:Math.round(19.2*l.size),boldT:true,ink:l.ink,edgeT:'#111111',strokeT:2,shadowT:true,tx:Math.round(((l.x??50)-50)*19.2),ty:Math.round((l.y-50)*10.8),transT:0,start:Math.round(l.start*30),end:Math.max(Math.round(l.start*30)+1,Math.round(l.end*30)),fadeT:.16,outT:.16
@@ -33,7 +32,7 @@ function pack(forPC=false){
   const end=Math.max(pos+1,Math.round((seconds+=s.d)*30)),n=s.ids.length
   const m=Math.max(0,pcMoves.indexOf(s.motion))
   const scale=s.fit==='全体'?fitScale(images[s.ids[0]]):1
-  const track={n:1,m,power:m>2?2:m?1.75:1,v:[s.x*1920,s.y*1080,s.z*scale,0,0],tone:[0,0,s.light-100,s.contrast-100,s.color-100],when:[pos,end]}
+  const track={n:1,m,power:s.power??(m>2?2:m?1.75:1),v:[s.x*1920,s.y*1080,s.z*scale,0,0],tone:[0,0,s.light-100,s.contrast-100,s.color-100],when:[pos,end]}
   if(n>1){
    const rows=s.layout==='上下'||(s.layout==='自動'&&n!==4&&['9:16','3:4'].includes(S.ratio))
    const style=rows?'rows':n===4&&s.layout!=='左右'?'grid':'cols'
@@ -43,6 +42,7 @@ function pack(forPC=false){
   pos=end;return track
  })
  const song=pad?{start:0,end:Math.max(.1,length),anchor:0,linked:true}:music?{start:S.start,end:S.end,anchor:Math.min(S.anchor,buffer.duration),linked:false}:null
+ if(song&&originals.length){song.rows=S.songRows;data.push(...originals)}
  const index=enc.encode(JSON.stringify({mobile:{...S,slides},silentPad:pad,files:data.map(f=>({name:f.name,type:f.type,size:f.size})),settings,tracks,song}))
  const h=new Uint8Array(12);h.set(enc.encode(tag));new DataView(h.buffer).setUint32(8,index.length,true)
  return new Blob([h,index,...data],{type:'application/octet-stream'})
@@ -53,6 +53,8 @@ function download(blob,ext){
 $('save').onclick=()=>run(async()=>{
  const blob=pack(),canPad=!music&&duration()<=86400
  let tip=music&&S.end-S.start>=.1?'PC版へは写真、楽曲、字幕、基本の動き・色調・構図を渡します。':canPad?'通常保存はスマホ用です。PCでも開くには無音の音声を付けて保存してください。':'この作品はスマホ版で開いてください。'
+ if(originals.length)tip+=' 保存ファイルには切り取った範囲の外も含めて元の音声を収録します。'
+ if(S.slides.some(s=>s.motion==='開始→終了'))tip+=' 手動の開始・終了構図はPC版では開始位置の静止画になります。'
  if(canPad||music&&S.end-S.start>=.1)tip+=' PC版は横16:9・30フレーム基準です。縦構図、動きの強さ、音量、文字装飾、組写真の配置は変わる場合があります。'
  if(music&&Math.abs(S.end-S.start-duration())>.04)tip+=' 写真と音声の長さが違うため、PC版では末尾の再生時間が変わる場合があります。'
  modal('<h2>プロジェクトを保存</h2><p>元の写真・撮影情報と音声を含みます。約 '+(blob.size/1048576).toFixed(1)+' MB</p><p>'+tip+'</p><button class="primary wide" id="dl">.tktz を保存</button>'+(canPad?'<button class="wide" id="dlPC">PC用に無音を付けて保存</button>':''))
@@ -106,20 +108,22 @@ function fromPC(d){
  checkProject(a&&o&&inRange(o.rate,30,300)&&Array.isArray(o.titles||[]))
  const ranges=pcTimes(d)
  let k=0
- const state={...defaults(),fade:pcFades[o.transition]||'カット',snap:o.snap?'小節':'なし',titles:(o.titles||[]).map(l=>({words:l.words,start:l.start/30,end:l.end/30,size:clamp(l.sizeT/19.2,2,18),ink:l.ink,x:clamp(50+l.tx/19.2,3,97),y:clamp(50+l.ty/10.8,3,97),style:l.vertical?'縦書き':l.styleType===2?'エンドロール':l.styleType===1?'タイトル':'字幕'})),bpm:o.rate,start:a.start,end:a.end,anchor:a.anchor,slides:d.tracks.map((x,i)=>{
+ const state={ ...defaults(),fadeBeats:[.5,1,2].includes(+o.fade)?+o.fade:1,ease:['一定','弱','強'][o.ease]||'一定',fade:pcFades[o.transition]||'カット',snap:o.snap?'小節':'なし',titles:(o.titles||[]).map(l=>({words:l.words,start:l.start/30,end:l.end/30,size:clamp(l.sizeT/19.2,2,18),ink:l.ink,x:clamp(50+l.tx/19.2,3,97),y:clamp(50+l.ty/10.8,3,97),style:l.vertical?'縦書き':l.styleType===2?'エンドロール':l.styleType===1?'タイトル':'字幕'})),bpm:o.rate,start:a.start,end:a.end,anchor:a.anchor,slides:d.tracks.map((x,i)=>{
   const g=x.group,ids=Array.from({length:g?.cells.length||1},()=>k++),cell=g?.cells[0]
   checkProject(Array.isArray(x.v)&&x.v.length===5&&x.v.every(Number.isFinite)&&Array.isArray(x.tone)&&x.tone.length===5&&x.tone.every(n=>inRange(n,-100,100)))
   const px=cell?.px??x.v[0],py=cell?.py??x.v[1]
-  return {...slide(0),ids,d:(ranges[i][1]-ranges[i][0])/30,x:clamp(px/1920,-1,1),y:clamp(py/1080,-1,1),z:clamp(cell?.z??x.v[2],50,300),fit:cell?.fit?'全体':'全面',layout:g?.style==='rows'?'上下':g?.style==='cols'?'左右':'自動',motion:x.power===0?'静止':pcMoves[x.m]||'静止',light:x.tone[2]+100,contrast:x.tone[3]+100,color:x.tone[4]+100}
+  return {...slide(0),ids,d:(ranges[i][1]-ranges[i][0])/30,x:clamp(px/1920,-1,1),y:clamp(py/1080,-1,1),z:clamp(cell?.z??x.v[2],50,300),fit:cell?.fit?'全体':'全面',layout:g?.style==='rows'?'上下':g?.style==='cols'?'左右':'自動',motion:pcMoves[x.m]||'静止',power:inRange(x.power,0,2)?x.power:1,light:x.tone[2]+100,contrast:x.tone[3]+100,color:x.tone[4]+100}
  })}
  return {state,irregular:ranges.some((r,i)=>r[0]!== (i?ranges[i-1][1]:0))}
 }
 function verifyMobile(state,count){
  const s=state
+ checkProject(s&&(s.fadeBeats==null||[.5,1,2].includes(s.fadeBeats)))
  checkProject(s&&['16:9','9:16','1:1','3:4','4:3'].includes(s.ratio)&&inRange(s.bpm,30,300)&&inRange(s.beats,2,7)&&inRange(s.volume,0,100)&&inRange(s.anchor,0,86400)&&inRange(s.start,0,86400)&&inRange(s.end,s.start,86400)&&Array.isArray(s.slides)&&s.slides.length>0&&Array.isArray(s.titles)&&typeof s.fade==='string')
  let expected=0
  for(const x of s.slides){
-  checkProject(x&&inRange(x.d,.00001,100000)&&Array.isArray(x.ids)&&inRange(x.ids.length,1,4)&&x.ids.every(i=>i===expected++)&&inRange(x.x,-1,1)&&inRange(x.y,-1,1)&&inRange(x.z,0,300)&&[x.light,x.contrast,x.color].every(n=>inRange(n,0,200)))
+  if(x?.to)checkProject(inRange(x.to.x,-1,1)&&inRange(x.to.y,-1,1)&&inRange(x.to.z,50,300)&&x.z>0)
+  checkProject(x&&(x.power==null||inRange(x.power,0,2))&&inRange(x.d,.00001,100000)&&Array.isArray(x.ids)&&inRange(x.ids.length,1,4)&&x.ids.every(i=>i===expected++)&&inRange(x.x,-1,1)&&inRange(x.y,-1,1)&&inRange(x.z,0,300)&&[x.light,x.contrast,x.color].every(n=>inRange(n,0,200)))
  }
  checkProject(expected===count&&s.titles.every(l=>l&&typeof l.words==='string'&&[l.start,l.end,l.size,l.y].every(Number.isFinite)&&inRange(l.size,2,18)&&typeof l.ink==='string'))
 }
@@ -144,15 +148,18 @@ async function openFile(blob,name,key){
  checkProject(pos===blob.size)
  let song=d.song?list.shift():null
  if(d.silentPad&&d.mobile)song=null
- if(d.song?.rows)list.splice(-d.song.rows.length)
+ const rows=d.song?.rows
+ const src=rows?.length?list.splice(-rows.length):[]
+ if(src.length){checkProject(!!song);mixPlan(rows)}
  const {state,irregular}=d.mobile?{state:d.mobile}:fromPC(d)
+ state.songRows=src.length?rows:undefined
  verifyMobile(state,list.length)
  modal('<h3 id="loadingFiles">素材を開いています…</h3>');$('close').hidden=true
  try{
   const audio=song?await decode(song):null
   if(audio)checkProject(state.end<=audio.duration+.15)
   reset()
-  buffer=audio;music=song
+  buffer=audio;music=song;originals=src
   for(let i=0;i<list.length;i++){
    $('loadingFiles').textContent='写真を開いています　'+(i+1)+' / '+list.length
    await append(list[i])
@@ -261,14 +268,14 @@ async function renderMovie(size,fps,q){
   check();let x=i/fps,k=locate(x);if(k<0)k=S.slides.length-1
   if(last!==k){
    let next=[]
-   for(let id of [...(S.fade==='カット'?[]:S.slides[k-1]?.ids||[]),...S.slides[k].ids]){
+   for(let id of [...(S.fade==='カット'?[]:S.slides[k-1]?.ids||[]),...S.slides[k].ids,...(S.fadeBeats&&['スライド','クロスフェード'].includes(S.fade)?S.slides[k+1]?.ids||[]:[])]){
     check();next[id]=assets[id]||await bitmap(files[id],Math.max(w,h)*1.2)
    }
    assets.forEach((c,id)=>{if(!next[id])disposeCanvas(c)})
    slideStart=at(k);previousFrame=false
    assets=next;last=k
   }
-  const stationary=S.slides[k].motion==='静止'&&(k===0||S.fade==='カット'||x-slideStart>=Math.min(.45,S.slides[k].d/2))&&!S.titles.some(l=>x>=l.start&&x<l.end)
+  const stationary=!(S.fadeBeats&&['クロスフェード','スライド'].includes(S.fade))&&S.slides[k].motion==='静止'&&(k===0||S.fade==='カット'||x-slideStart>=Math.min(.45,S.slides[k].d/2))&&!S.titles.some(l=>x>=l.start&&x<l.end)
   if(!previousFrame||!stationary)draw(c,x,assets)
   previousFrame=stationary
   let f=new VideoFrame(c,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)})
